@@ -29,7 +29,7 @@ Actions →「Instagram 投稿（推理事件簿）」→ Run workflow
    - 「Instagram API with Instagram login」で suiri_casefile をテスターに追加 → 承認（instagram.com/accounts/manage_access/）→ トークンを生成
 2. **Secrets**（Settings → Secrets and variables → Actions。ユーザーが自分で入れる）
    - `IG_ACCESS_TOKEN`：IG… で始まるトークン
-   - `IG_USER_ID`：トークン生成の画面に出る数字の ID
+   - `IG_USER_ID`：省略してよい（IG… のトークンなら自分のアカウントを使う）
 3. Actions で `check` を実行 → 「アカウント確認 OK: suiri_casefile」が出れば完了
 
 ## トークンの期限

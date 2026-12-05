@@ -11,7 +11,7 @@ GitHub Actions が画像を public/ig/ に置いて GitHub（公開リポジト�
   時刻を過ぎて24時間以上たったものは投稿しない（止まっていた分が急にまとめて出ないように）
 
 ■ 秘密の値（GitHub の Secrets。Claude は見ない）
-  IG_USER_ID（数字の ID）・IG_ACCESS_TOKEN（IG… で始まるトークン）
+  IG_ACCESS_TOKEN（IG… で始まるトークン）。IG_USER_ID（数字の ID）は省略可
 
 ■ 取り違え防止
   投稿の前に必ずトークンのアカウント名を確かめ、config.json の username（suiri_casefile）と
@@ -53,6 +53,8 @@ DEADLINE = 27 * 60  # ワークフローの上限（30分）より少し前に�
 def creds():
     user = (os.environ.get("IG_USER_ID") or "").strip()
     token = "".join((os.environ.get("IG_ACCESS_TOKEN") or "").split())  # 貼り付けで入りがちな空白・改行を除く
+    if not user and token.startswith("IG"):  # Instagram ログインのトークンなら ID は省略できる（自分のアカウント＝me）
+        user = "me"
     return user, token
 
 
@@ -262,7 +264,7 @@ def post(dry=False):
         return
     user, token = creds()
     if not (user and token):
-        raise SystemExit("Secrets の IG_USER_ID / IG_ACCESS_TOKEN がないので投稿できません")
+        raise SystemExit("Secrets の IG_ACCESS_TOKEN がないので投稿できません")
     verify_account(user, token)
     start, failed = time.time(), 0
     for it in items:
@@ -293,7 +295,7 @@ def post(dry=False):
 def check():
     user, token = creds()
     if not (user and token):
-        raise SystemExit("Secrets の IG_USER_ID / IG_ACCESS_TOKEN が入っていません")
+        raise SystemExit("Secrets の IG_ACCESS_TOKEN が入っていません")
     print("トークンの種類:", "Instagram ログイン（IG…）" if token.startswith("IG") else
           ("統合ログイン（EAA…）" if token.startswith("EAA") else f"不明（長さ {len(token)}）"))
     verify_account(user, token)
