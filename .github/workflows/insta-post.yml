@@ -1,0 +1,65 @@
+# 推理事件簿（@suiri_casefile）の Instagram 自動投稿。ClubDex（kyudo-results）とは別のリポジトリ・別のトークン。
+# - 定時：毎時7分（日本時間 8:07〜23:07）に posts/ を見て、時刻が来たものを投稿する
+# - 手動：Actions の画面で「Run workflow」→ id に投稿フォルダ名（すぐ1件出す）／check（つながるかだけ）
+name: Instagram 投稿（推理事件簿）
+
+on:
+  schedule:
+    - cron: "7 23,0-14 * * *"   # UTC。日本時間 8:07〜23:07
+  workflow_dispatch:
+    inputs:
+      id:
+        description: "check（投稿せずに確かめる）／投稿フォルダ名（例 2026-12-10-1907-intro。時刻に関係なくすぐ投稿）／空欄（時刻が来たものを投稿）"
+        required: false
+        default: check
+
+permissions:
+  contents: write
+
+concurrency:
+  group: insta-post
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      IG_USER_ID: ${{ secrets.IG_USER_ID }}
+      IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+      ID: ${{ inputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: つながるか・アカウント名が合っているかだけ確かめる（id=check）
+        if: inputs.id == 'check'
+        run: python3 tools/insta_post.py check
+
+      - name: 時刻が来た投稿の画像を用意する
+        id: prep
+        if: inputs.id != 'check'
+        run: |
+          pip install -q pillow
+          if [ -n "$ID" ]; then python3 tools/insta_post.py prepare --id "$ID"; else python3 tools/insta_post.py prepare; fi
+
+      - name: 画像を公開する（push すると raw.githubusercontent.com で見られる）
+        if: inputs.id != 'check' && steps.prep.outputs.count != '0'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/ig
+          if git diff --cached --quiet; then echo "画像は公開済み"; else git commit -qm "Instagram の画像" && git pull --rebase -q && git push -q; fi
+
+      - name: Instagram に投稿する
+        if: inputs.id != 'check' && steps.prep.outputs.count != '0'
+        timeout-minutes: 30
+        run: python3 tools/insta_post.py post
+
+      - name: 投稿の記録を残す
+        if: always() && inputs.id != 'check' && steps.prep.outputs.count != '0'
+        run: |
+          git add posted.json 2>/dev/null || true
+          if git diff --cached --quiet; then echo "記録の変更なし"; else git commit -qm "Instagram に投稿した記録" && git pull --rebase -q && git push -q; fi

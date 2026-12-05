@@ -1,0 +1,17 @@
+# Instagram ログインのトークン（60日で切れる）を毎月1日に延ばす
+name: Instagram トークンの延長（推理事件簿）
+
+on:
+  schedule:
+    - cron: "17 1 1 * *"   # 毎月1日 10:17（日本時間）
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/insta_post.py refresh
+        env:
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
