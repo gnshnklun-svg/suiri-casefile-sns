@@ -8,6 +8,8 @@ GitHub Actions が画像を public/ig/ に置いて GitHub（公開リポジト�
       1.jpg（2.jpg …と複数あればカルーセル。最大10枚。png も可・自動で jpg にする）
       caption.txt（投稿文。2200字まで、ハッシュタグ30個まで）
   例：posts/2026-12-10-1907-intro/  → 2026-12-10 19:07（日本時間）以降の最初の実行で投稿
+  ストーリーズ：フォルダ名を「-story」で終える（例 posts/2026-12-08-2107-odagiri-story/）。
+      画像1枚（縦長 1080×1920 推奨）だけ。caption.txt は不要（ストーリーズに本文はつかない）
   時刻を過ぎて24時間以上たったものは投稿しない（止まっていた分が急にまとめて出ないように）
 
 ■ 秘密の値（GitHub の Secrets。Claude は見ない）
@@ -97,6 +99,10 @@ def post_time(name):
     return datetime.datetime(y, mo, d, h, mi, tzinfo=JST)
 
 
+def is_story(name):
+    return name.endswith("-story")
+
+
 def images_of(folder):
     files = [p for p in folder.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png")]
     return sorted(files, key=lambda p: (len(p.stem), p.stem))
@@ -112,6 +118,10 @@ def lint_one(folder):
         errs.append("画像（1.jpg など）がありません")
     if len(imgs) > 10:
         errs.append("画像は10枚までです")
+    if is_story(folder.name):
+        if len(imgs) != 1:
+            errs.append("ストーリーズの画像は1枚だけにしてください")
+        return errs
     cap = folder / "caption.txt"
     if not cap.exists():
         errs.append("caption.txt がありません")
@@ -137,14 +147,14 @@ def lint():
 
 
 # ---------- 画像の用意 ----------
-def to_public_jpeg(src, dst):
+def to_public_jpeg(src, dst, story=False):
     """Instagram が受け付ける形（JPEG・縦横比 4:5〜1.91:1・幅1080）にして保存する"""
     from PIL import Image
     im = Image.open(src)
     im = im.convert("RGB")
     w, h = im.size
     ratio = w / h
-    lo, hi = 4 / 5, 1.91
+    lo, hi = (9 / 16, 1.91) if story else (4 / 5, 1.91)
     if ratio < lo or ratio > hi:  # はみ出す分は切らずに、白で余白をつける
         if ratio < lo:
             nw, nh = round(h * lo), h
@@ -154,6 +164,8 @@ def to_public_jpeg(src, dst):
         canvas.paste(im, ((nw - w) // 2, (nh - h) // 2))
         im = canvas
         print(f"  縦横比を合わせるため余白をつけました: {src.name}")
+    if story and im.width > 1080:
+        im = im.resize((1080, round(im.height * 1080 / im.width)), Image.LANCZOS)
     if im.width > 1440:
         im = im.resize((1440, round(im.height * 1440 / im.width)), Image.LANCZOS)
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -185,10 +197,11 @@ def prepare(only=None):
         urls = []
         for i, img in enumerate(images_of(folder), 1):
             dst = PUBLIC / f"{name}-{i}.jpg"
-            to_public_jpeg(img, dst)
+            to_public_jpeg(img, dst, story=is_story(name))
             urls.append(f"{CONFIG['public_base'].rstrip('/')}/ig/{dst.name}")
-        due.append({"name": name, "images": urls,
-                    "caption": (folder / "caption.txt").read_text(encoding="utf-8").strip()})
+        story = is_story(name)
+        due.append({"name": name, "images": urls, "story": story,
+                    "caption": "" if story else (folder / "caption.txt").read_text(encoding="utf-8").strip()})
     if only and not due:
         raise SystemExit(f"{only} は見つからないか、投稿済みです")
     DUE.write_text(json.dumps(due, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -236,7 +249,9 @@ def is_fetch_error(e):
 
 def post_one(user, token, it):
     imgs = it["images"]
-    if len(imgs) == 1:
+    if it.get("story"):
+        c = call("POST", f"{user}/media", token, image_url=imgs[0], media_type="STORIES")
+    elif len(imgs) == 1:
         c = call("POST", f"{user}/media", token, image_url=imgs[0], caption=it["caption"])
     else:  # カルーセル
         kids = []
@@ -247,7 +262,10 @@ def post_one(user, token, it):
         c = call("POST", f"{user}/media", token, media_type="CAROUSEL", children=",".join(kids), caption=it["caption"])
     wait_container(c["id"], token)
     p = call("POST", f"{user}/media_publish", token, creation_id=c["id"])
-    link = call("GET", p["id"], token, fields="permalink").get("permalink", "")
+    try:
+        link = call("GET", p["id"], token, fields="permalink").get("permalink", "")
+    except Exception:
+        link = ""  # ストーリーズは permalink が取れないことがある
     print("投稿しました:", it["name"], link)
     return link
 
